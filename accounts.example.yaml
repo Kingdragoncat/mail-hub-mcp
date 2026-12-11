@@ -1,0 +1,81 @@
+server:
+  host: "0.0.0.0"
+  port: 8765
+  approval_base_url: "${APPROVAL_BASE_URL}"
+  approval_ttl_minutes: 15
+  bearer_token: "${MCP_BEARER_TOKEN}"
+
+accounts:
+  # Example 1: iCloud Mail (IMAP + SMTP)
+  - id: personal
+    display_name: "Personal (iCloud Mail)"
+    type: imap_smtp
+    enabled: true
+    email: "${ICLOUD_EMAIL}"
+    username: "${ICLOUD_EMAIL}"
+    password: "${ICLOUD_APP_PASSWORD}"
+    imap_host: "imap.mail.me.com"
+    imap_port: 993
+    smtp_host: "smtp.mail.me.com"
+    smtp_port: 587
+    smtp_use_starttls: true
+    drafts_folder: "Drafts"
+    sent_folder: "Sent Messages"
+    trash_folder: "Deleted Messages"
+    allow_hard_delete: false
+
+  # Example 2: iCloud CalDAV Calendars
+  # - id: personal_cal
+  #   display_name: "iCloud Calendars"
+  #   type: caldav
+  #   enabled: false
+  #   username: "${ICLOUD_EMAIL}"
+  #   password: "${ICLOUD_APP_PASSWORD}"
+  #   timezone: "America/New_York"
+  #   calendars:
+  #     - id: home
+  #       name: "Home"
+  #       url: "https://caldav.icloud.com/<your-principal-id>/calendars/home"
+  #       read_only: false
+
+  # Example 3: Generic IMAP / SMTP mailbox
+  # - id: work_imap
+  #   display_name: "Work IMAP"
+  #   type: imap_smtp
+  #   enabled: false
+  #   email: "${CUSTOM_EMAIL}"
+  #   username: "${CUSTOM_EMAIL}"
+  #   password: "${CUSTOM_PASSWORD}"
+  #   imap_host: "${CUSTOM_IMAP_HOST}"
+  #   imap_port: 993
+  #   smtp_host: "${CUSTOM_SMTP_HOST}"
+  #   smtp_port: 587
+  #   smtp_use_starttls: true
+  #   drafts_folder: "Drafts"
+  #   sent_folder: "Sent"
+  #   trash_folder: "Trash"
+  #   allow_hard_delete: false
+
+  # Example 4: Google OAuth (Gmail + Google Calendar)
+  # Run: docker exec -it mail-hub-mcp python -m mail_hub auth-google personal_gmail
+  # - id: personal_gmail
+  #   display_name: "Personal Gmail"
+  #   type: google
+  #   enabled: false
+  #   email: "you@gmail.com"
+  #   client_id: "${GOOGLE_CLIENT_ID}"
+  #   client_secret: "${GOOGLE_CLIENT_SECRET}"
+  #   allow_hard_delete: false
+
+deadlines_worker:
+  enabled: false
+  account: "personal"
+  source_folder: "Deadlines"
+  target_folder: "Deadlines"
+  calendar_account: "personal_cal"
+  calendar_id: "home"
+  timezone: "UTC"
+  run_hour: 17
+  gemini_model: "gemini-2.5-flash-lite"
+  gemini_api_key: "${GEMINI_API_KEY}"
+  sort_inbox: false
