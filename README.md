@@ -137,6 +137,15 @@ Add under `"mcpServers"` in your client's `mcp_config.json` / `claude_desktop_co
 ```
 *(Omit `--allow-http` if fronting `mail-hub-mcp` with HTTPS via a reverse proxy such as Caddy or Tailscale Serve.)*
 
+### Claude.ai / Claude Duet (Remote Custom Connector via OAuth 2.1)
+`mail-hub-mcp` includes built-in **OAuth 2.1 (PKCE S256)**, **Dynamic Client Registration (RFC 7591)**, **Protected Resource Metadata (RFC 9728)**, **Authorization Server Metadata (RFC 8414)**, and **Client ID Metadata Documents (CIMD)** so cloud MCP clients can connect securely without static header config:
+
+1. Set `MCP_PUBLIC_BASE_URL=https://mailhub.example.com` and a strong `MCP_OAUTH_PASSPHRASE` in `/data/.env`.
+2. Expose **only** `/.well-known/*`, `/oauth/*`, and `/mcp` over HTTPS (for example via a path-restricted Cloudflare Tunnel returning `404` for everything else so `/approve/*` stays private on your LAN/Tailnet).
+3. In Claude / Claude Duet, go to **Customize → Connectors → + Add → Add custom connector**, enter `https://mailhub.example.com/mcp`, click **Connect**, and enter your `MCP_OAUTH_PASSPHRASE`.
+
+Your existing local clients continue using `MCP_BEARER_TOKEN`, and outgoing emails still require out-of-band human approval on `/approve/*`.
+
 ---
 
 ## Running Tests Locally

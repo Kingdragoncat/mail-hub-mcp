@@ -19,6 +19,10 @@ class ServerConfig(BaseModel):
     approval_base_url: str = "http://127.0.0.1:8765"
     approval_ttl_minutes: int = 15
     bearer_token: str = ""
+    public_base_url: str = ""
+    oauth_passphrase: str = ""
+    oauth_access_token_ttl_seconds: int = 86400
+    oauth_refresh_token_ttl_seconds: int = 7776000
 
 
 class CalendarEntryConfig(BaseModel):
@@ -144,6 +148,10 @@ def load_config(data_dir: Path | str | None = None) -> HubConfig:
     cfg = HubConfig.model_validate(expanded)
     if not cfg.server.bearer_token and env_map.get("MCP_BEARER_TOKEN"):
         cfg.server.bearer_token = env_map["MCP_BEARER_TOKEN"]
+    if not cfg.server.public_base_url and env_map.get("MCP_PUBLIC_BASE_URL"):
+        cfg.server.public_base_url = env_map["MCP_PUBLIC_BASE_URL"].rstrip("/")
+    if not cfg.server.oauth_passphrase and env_map.get("MCP_OAUTH_PASSPHRASE"):
+        cfg.server.oauth_passphrase = env_map["MCP_OAUTH_PASSPHRASE"]
     if not cfg.deadlines_worker.gemini_api_key and env_map.get("GEMINI_API_KEY"):
         cfg.deadlines_worker.gemini_api_key = env_map["GEMINI_API_KEY"]
     return cfg

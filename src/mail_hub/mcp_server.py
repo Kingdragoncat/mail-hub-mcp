@@ -10,13 +10,14 @@ from typing import Any, Callable
 
 from mcp.server.fastmcp import FastMCP
 from starlette.applications import Starlette
-from starlette.responses import JSONResponse
+from starlette.responses import JSONResponse, Response
 from starlette.routing import Mount
 from starlette.types import ASGIApp, Receive, Scope, Send
 
 from mail_hub.approval_web import create_approval_routes
 from mail_hub.config import HubConfig
 from mail_hub.deadline_worker import deadline_worker_loop
+from mail_hub.oauth import create_oauth_routes
 from mail_hub.models import (
     CalendarEventInput,
     CalendarEventPatch,
@@ -49,31 +50,66 @@ TOOL_NAMES = (
 
 
 class BearerAuthMiddleware:
-    """Pure ASGI middleware enforcing Bearer token authentication on /mcp routes."""
+    """Pure ASGI middleware enforcing static Bearer or OAuth 2.1 access token auth on /mcp routes."""
 
-    def __init__(self, app: ASGIApp, expected_token: str) -> None:
+    def __init__(
+        self,
+        app: ASGIApp,
+        expected_token: str,
+        store: StateStore | None = None,
+        public_base_url: str = "",
+    ) -> None:
         self.app = app
         self.expected_token = expected_token
+        self.store = store
+        self.public_base_url = public_base_url.rstrip("/")
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] == "http":
             path = scope.get("path", "")
             if path == "/mcp" or path.startswith("/mcp/"):
+                if scope.get("method", "").upper() == "OPTIONS":
+                    cors = {
+                        "Access-Control-Allow-Origin": "*",
+                        "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+                        "Access-Control-Allow-Headers": "Authorization, Content-Type, Accept, MCP-Protocol-Version, Mcp-Session-Id",
+                        "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id",
+                    }
+                    await Response(status_code=204, headers=cors)(scope, receive, send)
+                    return
+
                 headers = {
                     k.decode("latin-1").lower(): v.decode("latin-1")
                     for k, v in scope.get("headers", [])
                 }
                 auth_header = headers.get("authorization", "")
                 provided = auth_header[7:].strip() if auth_header.startswith("Bearer ") else ""
-                if (
-                    not self.expected_token
-                    or not provided
-                    or not hmac.compare_digest(provided, self.expected_token)
-                ):
+                static_ok = bool(
+                    self.expected_token
+                    and provided
+                    and hmac.compare_digest(provided, self.expected_token)
+                )
+                oauth_ok = bool(
+                    not static_ok
+                    and provided
+                    and self.store is not None
+                    and self.store.validate_oauth_token(provided, "access") is not None
+                )
+                if not (static_ok or oauth_ok):
+                    if self.public_base_url:
+                        base = self.public_base_url
+                    else:
+                        proto = headers.get("x-forwarded-proto", "").split(",")[0].strip() or scope.get("scheme", "http")
+                        host = headers.get("x-forwarded-host", "").split(",")[0].strip() or headers.get("host", "").strip()
+                        base = f"{proto}://{host}".rstrip("/") if host else "http://127.0.0.1:8765"
                     resp = JSONResponse(
                         {"error": {"code": "AUTH_FAILED", "message": "Missing or invalid Bearer token."}},
                         status_code=401,
-                        headers={"WWW-Authenticate": "Bearer"},
+                        headers={
+                            "WWW-Authenticate": f'Bearer resource_metadata="{base}/.well-known/oauth-protected-resource"',
+                            "Access-Control-Allow-Origin": "*",
+                            "Access-Control-Expose-Headers": "WWW-Authenticate, Mcp-Session-Id",
+                        },
                     )
                     await resp(scope, receive, send)
                     return
@@ -306,7 +342,7 @@ def build_mcp_server(
         description: str = "",
         reminder_minutes: list[int] | None = None,
     ) -> str:
-        """Create an event on a CalDAV (e.g., iCloud Calendar) or Google Calendar."""
+        """Create an event on a CalDAV (e.g., iCloud Family) or Google Calendar."""
         def _op() -> dict[str, Any]:
             ev = registry.get_calendar_provider(account).create_event(
                 calendar_id,
@@ -397,7 +433,13 @@ def create_app(
 
     routes = [
         *create_approval_routes(reg, approval_service, lambda: len(TOOL_NAMES)),
+        *create_oauth_routes(config, st),
         Mount("/", app=mcp_asgi),
     ]
     starlette_app = Starlette(routes=routes, lifespan=lifespan)
-    return BearerAuthMiddleware(starlette_app, expected_token=config.server.bearer_token)
+    return BearerAuthMiddleware(
+        starlette_app,
+        expected_token=config.server.bearer_token,
+        store=st,
+        public_base_url=config.server.public_base_url,
+    )
